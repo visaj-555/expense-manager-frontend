@@ -5,13 +5,6 @@ export interface User {
   role: string;
 }
 
-export interface LoginData {
-  accessToken: string;
-  refreshToken: string;
-  id: string;
-  userId: string;
-}
-
 export interface RegisterPayload {
   name: string;
   email: string;
@@ -45,7 +38,6 @@ export interface VerifyForgotOtpPayload {
 }
 
 export interface ResetPasswordPayload {
-  resetToken: string;
   newPassword: string;
 }
 

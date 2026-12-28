@@ -1,37 +1,40 @@
-import type { ApiResponse, PaginatedResponse } from '@/types/api.types'
 import type {
   Automation,
   AutomationQueryParams,
   CreateAutomationPayload,
   UpdateAutomationPayload,
 } from '@/types/automation.types'
-import { axiosInstance } from '@/api/axiosInstance'
-import { cleanParams } from '@/utils/cleanParams'
+import { supabase } from '@/api/supabaseClient'
+import { fetchPage, unwrap } from '@/api/supabaseQuery'
+
+const AUTOMATION_SELECT = `*,
+  account:Account!RecurringTransaction_account_fkey(id, name, type),
+  category:Category!RecurringTransaction_category_fkey(id, name, icon, color)`
 
 export const automationsService = {
-  getAll: async (params?: AutomationQueryParams) => {
-    const { data } = await axiosInstance.get<ApiResponse<PaginatedResponse<Automation>>>('/automations', {
-      params: cleanParams(params as Record<string, unknown>),
-    })
-    return data.data!
+  getAll: async (params: AutomationQueryParams = {}) => {
+    await unwrap(supabase.rpc('process_due_automations'))
+    return fetchPage<Automation>(
+      (options) =>
+        supabase
+          .from('RecurringTransaction')
+          .select(AUTOMATION_SELECT, options)
+          .order('isActive', { ascending: false })
+          .order('nextRunDate')
+          .order('id'),
+      params,
+    )
   },
 
-  create: async (payload: CreateAutomationPayload) => {
-    const { data } = await axiosInstance.post<ApiResponse<Automation>>('/automations', payload)
-    return data.data!
-  },
+  create: (payload: CreateAutomationPayload) =>
+    unwrap<Automation>(supabase.rpc('create_automation', { payload })),
 
-  update: async (id: string, payload: UpdateAutomationPayload) => {
-    const { data } = await axiosInstance.patch<ApiResponse<Automation>>(`/automations/${id}`, payload)
-    return data.data!
-  },
+  update: (id: string, payload: UpdateAutomationPayload) =>
+    unwrap<Automation>(supabase.rpc('update_automation', { p_id: id, payload })),
 
-  runDue: async (id: string) => {
-    const { data } = await axiosInstance.post<ApiResponse<Automation>>(`/automations/${id}/run`)
-    return data.data!
-  },
+  runDue: (id: string) => unwrap<Automation>(supabase.rpc('run_automation', { p_id: id })),
 
   delete: async (id: string) => {
-    await axiosInstance.delete(`/automations/${id}`)
+    await unwrap(supabase.from('RecurringTransaction').delete().eq('id', id).select('id').single())
   },
 }

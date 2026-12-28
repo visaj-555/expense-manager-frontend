@@ -19,7 +19,7 @@ const schema = z.object({
 export default function ResetPasswordForm() {
   const location = useLocation()
   const navigate = useNavigate()
-  const resetToken = (location.state as { resetToken?: string } | null)?.resetToken ?? ''
+  const codeVerified = (location.state as { codeVerified?: boolean } | null)?.codeVerified ?? false
   const resetPassword = useResetPassword()
 
   const form = useForm<z.infer<typeof schema>>({
@@ -27,12 +27,12 @@ export default function ResetPasswordForm() {
     defaultValues: { password: '', confirmPassword: '' },
   })
 
-  useEffect(() => { if (!resetToken) navigate('/forgot-password', { replace: true }) }, [resetToken, navigate])
-  if (!resetToken) return null
+  useEffect(() => { if (!codeVerified) navigate('/forgot-password', { replace: true }) }, [codeVerified, navigate])
+  if (!codeVerified) return null
 
   return (
     <Form {...form}>
-      <form onSubmit={form.handleSubmit(({ password }) => resetPassword.mutate({ resetToken, newPassword: password }))} className="space-y-4">
+      <form onSubmit={form.handleSubmit(({ password }) => resetPassword.mutate({ newPassword: password }))} className="space-y-4">
         {resetPassword.isError ? <Alert variant="destructive"><AlertDescription>{getErrorMessage(resetPassword.error)}</AlertDescription></Alert> : null}
         <FormField control={form.control} name="password" render={({ field }) => (
           <FormItem><FormLabel>New password</FormLabel><FormControl><Input type="password" {...field} /></FormControl><FormMessage /></FormItem>

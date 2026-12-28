@@ -1,37 +1,30 @@
-import type { ApiResponse, PaginatedResponse } from '@/types/api.types'
 import type { CreateGoalPayload, Goal, GoalQueryParams, UpdateGoalPayload } from '@/types/goal.types'
-import { axiosInstance } from '@/api/axiosInstance'
-import { cleanParams } from '@/utils/cleanParams'
+import { supabase } from '@/api/supabaseClient'
+import { fetchPage, unwrap } from '@/api/supabaseQuery'
+
+const goals = () => supabase.from('GoalWithProgress')
+
+const update = (id: string, values: UpdateGoalPayload & { isCompleted?: boolean }) =>
+  unwrap<Goal>(goals().update(values).eq('id', id).select().single())
 
 export const goalsService = {
-  getAll: async (params?: GoalQueryParams) => {
-    const { data } = await axiosInstance.get<ApiResponse<PaginatedResponse<Goal>>>('/goals', {
-      params: cleanParams(params as Record<string, unknown>),
-    })
-    return data.data!
+  getAll: (params: GoalQueryParams = {}) => {
+    const { orderBy = 'createdAt', order = 'desc' } = params
+    return fetchPage<Goal>(
+      (options) => goals().select('*', options).order(orderBy, { ascending: order === 'asc' }).order('id'),
+      params,
+    )
   },
 
-  getById: async (id: string) => {
-    const { data } = await axiosInstance.get<ApiResponse<Goal>>(`/goals/${id}`)
-    return data.data!
-  },
+  getById: (id: string) => unwrap<Goal>(goals().select('*').eq('id', id).single()),
 
-  create: async (payload: CreateGoalPayload) => {
-    const { data } = await axiosInstance.post<ApiResponse<Goal>>('/goals', payload)
-    return data.data!
-  },
+  create: (payload: CreateGoalPayload) => unwrap<Goal>(goals().insert(payload).select().single()),
 
-  update: async (id: string, payload: UpdateGoalPayload) => {
-    const { data } = await axiosInstance.patch<ApiResponse<Goal>>(`/goals/${id}`, payload)
-    return data.data!
-  },
+  update: (id: string, payload: UpdateGoalPayload) => update(id, payload),
 
-  complete: async (id: string) => {
-    const { data } = await axiosInstance.patch<ApiResponse<Goal>>(`/goals/${id}/complete`)
-    return data.data!
-  },
+  complete: (id: string) => update(id, { isCompleted: true }),
 
   delete: async (id: string) => {
-    await axiosInstance.delete(`/goals/${id}`)
+    await unwrap(goals().delete().eq('id', id).select('id').single())
   },
 }

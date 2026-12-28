@@ -1,4 +1,3 @@
-import type { ApiResponse } from '@/types/api.types'
 import type {
   CashflowTrend,
   CategoryAnalysis,
@@ -9,43 +8,40 @@ import type {
   TrendAmount,
   YearlyAnalyticsParams,
 } from '@/types/analytics.types'
-import { axiosInstance } from '@/api/axiosInstance'
-import { cleanParams } from '@/utils/cleanParams'
+import { supabase } from '@/api/supabaseClient'
+import { unwrap } from '@/api/supabaseQuery'
 
 export const analyticsService = {
-  getMonthlyCategoryAnalysis: async (params?: MonthlyAnalyticsParams) => {
-    const { data } = await axiosInstance.get<ApiResponse<CategoryAnalysis>>('/analytics/monthly-category-analysis', {
-      params,
-    })
-    return data.data!
-  },
+  getMonthlyCategoryAnalysis: (params: MonthlyAnalyticsParams = {}) =>
+    unwrap<CategoryAnalysis>(
+      supabase.rpc('get_category_analysis', { p_period: 'MONTHLY', p_year: params.year, p_month: params.month }),
+    ),
 
-  getYearlyCategoryAnalysis: async (params?: YearlyAnalyticsParams) => {
-    const { data } = await axiosInstance.get<ApiResponse<CategoryAnalysis>>('/analytics/yearly-category-analysis', {
-      params,
-    })
-    return data.data!
-  },
+  getYearlyCategoryAnalysis: (params: YearlyAnalyticsParams = {}) =>
+    unwrap<CategoryAnalysis>(supabase.rpc('get_category_analysis', { p_period: 'YEARLY', p_year: params.year })),
 
-  getCategoryTrend: async (categoryId: string) => {
-    const { data } = await axiosInstance.get<ApiResponse<TrendAmount[]>>(`/analytics/category-trend/${categoryId}`)
-    return data.data!
-  },
+  getCategoryTrend: (categoryId: string) =>
+    unwrap<TrendAmount[]>(supabase.rpc('get_category_trend', { p_category_id: categoryId })),
 
-  getCashflowTrend: async () => {
-    const { data } = await axiosInstance.get<ApiResponse<CashflowTrend[]>>('/analytics/cashflow-trend')
-    return data.data!
-  },
+  getCashflowTrend: () => unwrap<CashflowTrend[]>(supabase.rpc('get_cashflow_trend')),
 
-  getTopExpenses: async () => {
-    const { data } = await axiosInstance.get<ApiResponse<TopExpense[]>>('/analytics/top-expenses')
-    return data.data!
-  },
+  getTopExpenses: () =>
+    unwrap<TopExpense[]>(
+      supabase
+        .from('Transaction')
+        .select('title, amount')
+        .eq('type', 'EXPENSE')
+        .order('amount', { ascending: false })
+        .limit(10),
+    ),
 
-  getDeepInsights: async (params?: DeepInsightsParams) => {
-    const { data } = await axiosInstance.get<ApiResponse<DeepInsights>>('/analytics/deep-insights', {
-      params: cleanParams(params as Record<string, unknown>),
-    })
-    return data.data!
-  },
+  getDeepInsights: (params: DeepInsightsParams = {}) =>
+    unwrap<DeepInsights>(
+      supabase.rpc('get_deep_insights', {
+        p_period: params.period,
+        p_year: params.year,
+        p_month: params.month,
+        p_category_id: params.categoryId || undefined,
+      }),
+    ),
 }
