@@ -1,9 +1,9 @@
-import { axiosInstance } from '../api/axiosInstance';
-import type { ApiResponse } from '../types/api.types';
+import type { AuthError } from '@supabase/supabase-js';
+import { AUTH_STORAGE_KEY, supabase, verificationClient } from '../api/supabaseClient';
+import { unwrap } from '../api/supabaseQuery';
 import type {
   ChangePasswordPayload,
   ForgotPasswordPayload,
-  LoginData,
   LoginPayload,
   RegisterPayload,
   ResendOtpPayload,
@@ -13,60 +13,89 @@ import type {
   VerifyOtpPayload,
 } from '../types/auth.types';
 
+function assertOk({ error }: { error: AuthError | null }) {
+  if (error) throw error;
+}
+
 export const authService = {
-  register: async (payload: RegisterPayload) => {
-    const { data } = await axiosInstance.post<ApiResponse<unknown>>('/auth/register', payload);
-    return data;
+  register: async ({ name, email, password }: RegisterPayload) => {
+    const { data, error } = await supabase.auth.signUp({ email, password, options: { data: { name } } });
+    if (error) throw error;
+    // Supabase hides that an email is taken: it succeeds, but with no identities.
+    if (data.user?.identities?.length === 0) throw new Error('Email already exists');
   },
 
-  verifyOtp: async (payload: VerifyOtpPayload) => {
-    const { data } = await axiosInstance.post<ApiResponse<void>>('/auth/verify-otp', payload);
-    return data;
+  verifyOtp: async ({ email, otp }: VerifyOtpPayload) => {
+    assertOk(await verificationClient.auth.verifyOtp({ email, token: otp, type: 'email' }));
+    await verificationClient.auth.signOut({ scope: 'local' });
   },
 
-  resendOtp: async (payload: ResendOtpPayload) => {
-    const { data } = await axiosInstance.post<ApiResponse<null>>('/auth/resend-otp', payload);
-    return data;
+  resendOtp: async ({ email, otpType }: ResendOtpPayload) => {
+    assertOk(
+      otpType === 'FORGOT_PASSWORD'
+        ? await supabase.auth.resetPasswordForEmail(email)
+        : await supabase.auth.resend({ type: 'signup', email }),
+    );
   },
 
   login: async (payload: LoginPayload) => {
-    const { data } = await axiosInstance.post<ApiResponse<LoginData>>('/auth/login', payload);
-    return data;
+    assertOk(await supabase.auth.signInWithPassword(payload));
   },
 
-  refreshToken: async (refreshToken: string) => {
-    const { data } = await axiosInstance.post<ApiResponse<{ accessToken: string; refreshToken: string }>>(
-      '/auth/refresh',
-      { refreshToken },
-    );
-    return data;
+  /** The signed-in user, or null when there is no session. */
+  getCurrentUser: async (): Promise<User | null> => {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) return null;
+
+    const { data, error } = await supabase.auth.getUser();
+    if (error) throw error;
+
+    const { id, email = '', app_metadata: appMetadata } = data.user;
+    const profile = await unwrap<{ name: string }>(supabase.from('User').select('name').eq('id', id).single());
+    return { id, email, name: profile.name, role: appMetadata.role ?? 'USER' };
   },
 
-  forgotPassword: async (payload: ForgotPasswordPayload) => {
-    const { data } = await axiosInstance.post<ApiResponse<null>>('/auth/forgot-password', payload);
-    return data;
+  /** Also fires when the session expires or the user signs out in another tab. */
+  onSignedOut: (callback: () => void) => {
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') callback();
+    });
+    return () => data.subscription.unsubscribe();
   },
 
-  verifyForgotOtp: async (payload: VerifyForgotOtpPayload) => {
-    const { data } = await axiosInstance.post<ApiResponse<{ resetToken: string }>>(
-      '/auth/verify-forgot-otp',
-      payload,
-    );
-    return data;
+  logout: async () => {
+    const { error } = await supabase.auth.signOut({ scope: 'local' });
+    // Offline, Supabase keeps the session. Signing out must still work on this device.
+    if (error) localStorage.removeItem(AUTH_STORAGE_KEY);
   },
 
-  resetPassword: async (payload: ResetPasswordPayload) => {
-    const { data } = await axiosInstance.post<ApiResponse<null>>('/auth/reset-password', payload);
-    return data;
+  forgotPassword: async ({ email }: ForgotPasswordPayload) => {
+    assertOk(await supabase.auth.resetPasswordForEmail(email));
   },
 
-  changePassword: async (payload: ChangePasswordPayload) => {
-    const { data } = await axiosInstance.post<ApiResponse<null>>('/auth/change-password', payload);
-    return data;
+  /** Keeps the recovery session in memory for resetPassword. */
+  verifyForgotOtp: async ({ email, otp }: VerifyForgotOtpPayload) => {
+    assertOk(await verificationClient.auth.verifyOtp({ email, token: otp, type: 'recovery' }));
   },
 
-  verifyToken: async () => {
-    const { data } = await axiosInstance.post<ApiResponse<{ user: User }>>('/auth/verify-token');
-    return data;
+  resetPassword: async ({ newPassword }: ResetPasswordPayload) => {
+    const { data } = await verificationClient.auth.getSession();
+    if (!data.session) throw new Error('Your reset code has expired. Request a new one.');
+
+    assertOk(await verificationClient.auth.updateUser({ password: newPassword }));
+    await verificationClient.auth.signOut({ scope: 'global' });
+  },
+
+  changePassword: async ({ currentPassword, newPassword }: ChangePasswordPayload) => {
+    const { data } = await supabase.auth.getSession();
+    const email = data.session?.user.email;
+    if (!email) throw new Error('Sign in again to change your password');
+
+    const { error } = await verificationClient.auth.signInWithPassword({ email, password: currentPassword });
+    if (error) throw error.code === 'invalid_credentials' ? new Error('Invalid current password') : error;
+    await verificationClient.auth.signOut({ scope: 'local' });
+
+    assertOk(await supabase.auth.updateUser({ password: newPassword }));
+    await supabase.auth.signOut({ scope: 'others' });
   },
 };

@@ -1,10 +1,7 @@
-import type { ApiResponse } from '@/types/api.types'
 import type { DashboardData } from '@/types/dashboard.types'
-import { axiosInstance } from '@/api/axiosInstance'
+import { supabase } from '@/api/supabaseClient'
+import { unwrap } from '@/api/supabaseQuery'
 
 export const dashboardService = {
-  getDashboard: async () => {
-    const { data } = await axiosInstance.get<ApiResponse<DashboardData>>('/dashboard')
-    return data.data!
-  },
+  getDashboard: () => unwrap<DashboardData>(supabase.rpc('get_dashboard')),
 }

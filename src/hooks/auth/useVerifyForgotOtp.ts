@@ -8,11 +8,10 @@ export function useVerifyForgotOtp() {
 
   return useMutation({
     mutationFn: (payload: VerifyForgotOtpPayload) => authService.verifyForgotOtp(payload),
-    onSuccess: (response) => {
-      const resetToken = response.data!.resetToken;
+    onSuccess: () => {
       navigate('/reset-password', {
         replace: true,
-        state: { resetToken },
+        state: { codeVerified: true },
       });
     },
   });

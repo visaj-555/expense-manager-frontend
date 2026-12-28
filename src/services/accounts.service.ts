@@ -1,42 +1,37 @@
-import type { ApiResponse, PaginatedResponse } from '@/types/api.types'
 import type { Account, AccountQueryParams, CreateAccountPayload, UpdateAccountPayload } from '@/types/account.types'
-import { axiosInstance } from '@/api/axiosInstance'
-import { cleanParams } from '@/utils/cleanParams'
+import { supabase } from '@/api/supabaseClient'
+import { FOREIGN_KEY_VIOLATION, containsPattern, fetchPage, unwrap } from '@/api/supabaseQuery'
+
+const update = (id: string, payload: UpdateAccountPayload) =>
+  unwrap<Account>(supabase.rpc('update_account', { p_id: id, payload }))
 
 export const accountsService = {
-  getAll: async (params?: AccountQueryParams) => {
-    const { data } = await axiosInstance.get<ApiResponse<PaginatedResponse<Account>>>('/accounts', {
-      params: cleanParams(params as Record<string, unknown>),
-    })
-    return data.data!
+  getAll: (params: AccountQueryParams = {}) => {
+    const { type, isArchived = false, search, orderBy = 'createdAt', order = 'desc' } = params
+    return fetchPage<Account>((options) => {
+      let query = supabase.from('AccountWithBalance').select('*', options).eq('isArchived', isArchived)
+      if (type) query = query.eq('type', type)
+      if (search) query = query.ilike('name', containsPattern(search))
+      return query.order(orderBy, { ascending: order === 'asc' }).order('id')
+    }, params)
   },
 
-  getById: async (id: string) => {
-    const { data } = await axiosInstance.get<ApiResponse<Account>>(`/accounts/${id}`)
-    return data.data!
-  },
+  getById: (id: string) =>
+    unwrap<Account>(supabase.from('AccountWithBalance').select('*').eq('id', id).single()),
 
-  create: async (payload: CreateAccountPayload) => {
-    const { data } = await axiosInstance.post<ApiResponse<Account>>('/accounts', payload)
-    return data.data!
-  },
+  create: (payload: CreateAccountPayload) =>
+    unwrap<Account>(supabase.rpc('create_account', { payload })),
 
-  update: async (id: string, payload: UpdateAccountPayload) => {
-    const { data } = await axiosInstance.patch<ApiResponse<Account>>(`/accounts/${id}`, payload)
-    return data.data!
-  },
+  update,
 
-  archive: async (id: string) => {
-    const { data } = await axiosInstance.patch<ApiResponse<Account>>(`/accounts/${id}/archive`)
-    return data.data!
-  },
+  archive: (id: string) => update(id, { isArchived: true }),
 
-  restore: async (id: string) => {
-    const { data } = await axiosInstance.patch<ApiResponse<Account>>(`/accounts/${id}/restore`)
-    return data.data!
-  },
+  restore: (id: string) => update(id, { isArchived: false }),
 
   delete: async (id: string) => {
-    await axiosInstance.delete(`/accounts/${id}`)
+    await unwrap(supabase.from('Account').delete().eq('id', id).select('id').single(), {
+      [FOREIGN_KEY_VIOLATION]:
+        'Cannot delete an account that has transactions, transfers or automations. Archive it instead.',
+    })
   },
 }

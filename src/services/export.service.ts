@@ -1,13 +1,10 @@
-import type { ApiResponse } from '@/types/api.types'
 import type { ExportPayload, ExportQueryParams } from '@/types/export.types'
-import { axiosInstance } from '@/api/axiosInstance'
-import { cleanParams } from '@/utils/cleanParams'
+import { supabase } from '@/api/supabaseClient'
+import { unwrap } from '@/api/supabaseQuery'
 
 export const exportService = {
-  get: async (params: ExportQueryParams) => {
-    const { data } = await axiosInstance.get<ApiResponse<ExportPayload>>('/export', {
-      params: cleanParams(params as Record<string, unknown>),
-    })
-    return data.data!
-  },
+  get: (params: ExportQueryParams) =>
+    unwrap<ExportPayload>(
+      supabase.rpc('get_export', { p_range: params.range, p_year: params.year, p_month: params.month }),
+    ),
 }
